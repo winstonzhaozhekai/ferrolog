@@ -1,0 +1,20 @@
+use std::io;
+
+/// One kind per different reaction the caller should have.
+#[derive(Debug)]
+pub enum LogError {
+    /// Nothing was written. Retrying won't help; send a smaller report.
+    ReportTooLarge { len: usize },
+    /// The caller's bookmark is wrong. Reading `next` itself isn't an error.
+    OffsetOutOfRange { requested: u64, next: u64 },
+    /// The bytes can't be trusted, so none are returned. Other records are fine.
+    Corrupt { offset: u64 },
+    /// The disk or OS reported a problem.
+    Io(io::Error),
+}
+
+impl From<io::Error> for LogError {
+    fn from(e: io::Error) -> Self {
+        LogError::Io(e)
+    }
+}
