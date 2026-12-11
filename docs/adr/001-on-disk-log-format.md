@@ -3,7 +3,9 @@
 Status: Accepted, 2026-12-06. Updated 2026-12-07: 4096-byte segment header,
 time-index format, rolling and retention rules. Updated 2026-12-08: choosing
 a segment by time, impossible exchange timestamps, closing segments and
-restart. Implemented so far: the segment header and records (milestone 1).
+restart. Updated 2026-12-11: restart keeps good records after a bad one.
+Implemented so far: the segment header and records (milestone 1), and
+restart of a single segment (milestone 2).
 
 ## Context
 
@@ -93,8 +95,13 @@ deleted whole. Removing bytes from the front means rewriting the rest.
 
 **A bad record with good ones after it**
 1. Cut the log there (Kafka). Offsets stay consecutive, but good records
-   after it are lost.
-2. Keep the later records. Every reader has to cope with missing offsets.
+   after it are lost. Kafka usually fetches them back from a replica;
+   ferrolog has none, so here the loss is permanent.
+2. Refuse to start and let a person decide (PostgreSQL does this when its
+   checkpoint record is damaged). Nothing is cut, but nothing is stored
+   until someone looks.
+3. Keep the later records and cut only bad records at the end. Nothing good
+   is lost, but the log can have holes that readers must skip.
 
 **Format versioning**
 1. A version byte in every batch (Kafka), so the format can change between
@@ -197,9 +204,18 @@ the next segment. It then updates the recovery point, a small file that says
 the recovery point never passes an unflushed one.
 
 **Restart.** Check every record from the recovery point onward: normally the
-newest segment, or two if the power cut out during a flush. At the first
-invalid record, truncate that segment and delete any later ones. Rebuild the
-time index of each segment checked. Earlier segments are skipped and their
+newest segment, or two if the power cut out during a flush. Read each checked
+segment to the end of the file instead of stopping at the first invalid
+record. Invalid records with no valid one after them, plus any partial slot,
+are the torn tail: truncate the file right after the last valid record.
+Invalid records with a valid one after them are holes: leave them in place,
+and reading one returns a corruption error. Restart returns a report of the
+holes and the bytes cut; the caller decides whether to log it, alert someone
+or refuse to start. A segment too short to hold a record gets its header
+written again; one with a damaged header and records after it is refused
+and left untouched. How a torn tail in a segment that already has a later
+one is handled is settled in milestone 3. Rebuild the time index of each
+segment checked. Earlier segments are skipped and their
 index files loaded; a missing or damaged index file is rebuilt from its
 segment. If the recovery point is missing or damaged, check everything.
 
@@ -230,7 +246,10 @@ segment is never deleted.
   much history is kept.
 - Until the Phase 3 `fsync` policy, a power cut can lose recent reports from
   the newest segment. If only ferrolog crashes, the OS still has them.
-- Cutting at the first bad record can discard good records after it.
+- The log can have permanent holes. Readers going in order get a corruption
+  error at a hole and must skip it; offsets after it still read.
+- Restart reads the whole of each checked segment, even after it finds a bad
+  record.
 - A background flush shares the disk with appends, so it can still affect
   write latency.
 - The format can only change at a segment boundary.
@@ -248,7 +267,7 @@ segment is never deleted.
 - Phase 3 compression is adopted.
 - Lookups by arrival (broker) time become common.
 - The broker's clock can't be kept within the allowance.
-- Losing good records after a bad one becomes unacceptable.
+- Holes show up more than rarely, which usually means a failing disk.
 - Linux benchmarks show background flushes in p99 write latency.
 - The time indexes of all retained segments stop fitting comfortably in RAM.
 - Benchmarks show the one-page scan in p99 latency (then consider one entry

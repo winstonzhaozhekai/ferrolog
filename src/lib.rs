@@ -7,4 +7,4 @@ mod segment;
 
 pub use error::LogError;
 pub use record::{MAX_REPORT, Record};
-pub use segment::Segment;
+pub use segment::{RecoveryReport, Segment};

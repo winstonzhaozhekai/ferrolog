@@ -7,7 +7,8 @@ pub enum LogError {
     ReportTooLarge { len: usize },
     /// The caller's bookmark is wrong. Reading `next` itself isn't an error.
     OffsetOutOfRange { requested: u64, next: u64 },
-    /// The bytes can't be trusted, so none are returned. Other records are fine.
+    /// The bytes can't be trusted, so none are returned. From `read`, other
+    /// records are fine; from `open`, the segment header is bad.
     Corrupt { offset: u64 },
     /// The disk or OS reported a problem.
     Io(io::Error),
