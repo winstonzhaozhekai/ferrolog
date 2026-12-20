@@ -9,7 +9,7 @@ milestone leaves something that works, simplest version first.
   be stored and any of them read back by offset.
 - [x] **2. Restart.** Done when ferrolog reopens the segment, cuts off a
   torn tail, keeps good records after a bad one, and carries on.
-- [ ] **3. Many segments.** Done when new segments start when they should,
+- [x] **3. Many segments.** Done when new segments start when they should,
   reads find the right one, and retention deletes old ones.
 - [ ] **4. Flush on close.** `fsync` on the write thread first, and measure
   the latency spike. Then move it to a background thread with the recovery
@@ -21,4 +21,4 @@ milestone leaves something that works, simplest version first.
 - [ ] **7. Phase 1 benchmarks.** Done when throughput and p50/p99 latency on
   Linux are in [benchmarks.md](benchmarks.md).
 
-**Next:** milestone 3, many segments.
+**Next:** milestone 4, flush on close.

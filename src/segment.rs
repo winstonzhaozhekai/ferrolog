@@ -1,25 +1,24 @@
 //! One segment file: a 4096-byte header, then one slot per record (ADR 001).
 
 use std::fs::{File, OpenOptions};
+use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::record::{self, SLOT_SIZE};
 use crate::{LogError, Record};
 
-const HEADER_SIZE: usize = 4096;
+pub(crate) const HEADER_SIZE: usize = 4096;
 const MAGIC: &[u8; 4] = b"FLOG";
 const VERSION: u16 = 1;
 /// Part of the header format; the time index (milestone 5) will use it.
 const ALLOWANCE_NS: u64 = 1_000_000_000;
 
-// shortcut: one file that grows without limit, add rolling in milestone 3
 pub struct Segment {
     file: File,
-    base_offset: u64,
-    next_offset: u64,
-    last_broker_ts: u64,
+    pub(crate) base_offset: u64,
+    pub(crate) next_offset: u64,
+    pub(crate) last_broker_ts: u64,
 }
 
 /// What `open` found and fixed. The caller decides what to do about it.
@@ -48,9 +47,15 @@ impl Segment {
         })
     }
 
-    /// Reopens a segment after a restart: keeps every good record, cuts the
-    /// bad ones at the end and reports the ones in the middle (ADR 001, "Restart").
-    pub fn open(dir: &Path, base_offset: u64) -> Result<(Segment, RecoveryReport), LogError> {
+    /// Reopens a segment after a restart: keeps every good record and reports
+    /// the bad ones before the last good one (ADR 001, "Restart"). `end` is the
+    /// next segment's base offset, or `None` for the newest segment, which is
+    /// the only one whose bad tail gets cut.
+    pub fn open(
+        dir: &Path,
+        base_offset: u64,
+        end: Option<u64>,
+    ) -> Result<(Segment, RecoveryReport), LogError> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -79,7 +84,7 @@ impl Segment {
         let mut segment = Segment {
             file,
             base_offset,
-            next_offset: base_offset + (len - header) / SLOT_SIZE as u64,
+            next_offset: end.unwrap_or(base_offset + (len - header) / SLOT_SIZE as u64),
             last_broker_ts: 0,
         };
         let mut report = RecoveryReport::default();
@@ -97,6 +102,10 @@ impl Segment {
             }
         }
 
+        // A later segment holds good records, so nothing here is tail.
+        if end.is_some() {
+            return Ok((segment, report));
+        }
         // Bad slots after the last good record are the tail, not holes.
         report.corrupt_offsets.retain(|&offset| offset < good_end);
         segment.next_offset = good_end;
@@ -110,13 +119,13 @@ impl Segment {
 
     /// Stores a report and returns its offset.
     // shortcut: no fsync, so a power cut can lose reports, add in milestone 4 and Phase 3
-    pub fn append(&mut self, exchange_ts: u64, report: &[u8]) -> Result<u64, LogError> {
+    pub fn append(
+        &mut self,
+        exchange_ts: u64,
+        broker_ts: u64,
+        report: &[u8],
+    ) -> Result<u64, LogError> {
         let offset = self.next_offset;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64);
-        // The clock can jump backward; broker timestamps must not.
-        let broker_ts = now.max(self.last_broker_ts);
         let slot = record::encode(offset, exchange_ts, broker_ts, report)?;
         self.file.write_all_at(&slot, self.position(offset))?;
 
@@ -138,7 +147,13 @@ impl Segment {
             });
         }
         let mut slot = [0u8; SLOT_SIZE];
-        self.file.read_exact_at(&mut slot, self.position(offset))?;
+        if let Err(e) = self.file.read_exact_at(&mut slot, self.position(offset)) {
+            // An older segment's file can come back short after a power cut: those slots are holes.
+            return Err(match e.kind() {
+                io::ErrorKind::UnexpectedEof => LogError::Corrupt { offset },
+                _ => e.into(),
+            });
+        }
         record::decode(&slot, offset).map(Some)
     }
 
@@ -147,7 +162,7 @@ impl Segment {
     }
 }
 
-fn file_name(base_offset: u64) -> String {
+pub(crate) fn file_name(base_offset: u64) -> String {
     format!("{base_offset:020}.log")
 }
 
@@ -163,16 +178,16 @@ fn encode_header() -> [u8; HEADER_SIZE] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::MAX_REPORT;
     use std::path::PathBuf;
 
     /// A fresh directory for one test, deleted when the test ends.
-    struct TestDir(PathBuf);
+    pub(crate) struct TestDir(pub(crate) PathBuf);
 
     impl TestDir {
-        fn new(name: &str) -> TestDir {
+        pub(crate) fn new(name: &str) -> TestDir {
             let path = std::env::temp_dir().join(format!("ferrolog-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
@@ -195,7 +210,7 @@ mod tests {
 
         for (i, report) in reports.iter().enumerate() {
             assert_eq!(
-                segment.append(50 + i as u64, report).unwrap(),
+                segment.append(50 + i as u64, 7, report).unwrap(),
                 1000 + i as u64
             );
         }
@@ -211,15 +226,15 @@ mod tests {
     fn too_large_report_is_rejected_and_nothing_is_written() {
         let dir = TestDir::new("too-large");
         let mut segment = Segment::create(&dir.0, 0).unwrap();
-        segment.append(1, b"first").unwrap();
+        segment.append(1, 7, b"first").unwrap();
         let path = dir.0.join("00000000000000000000.log");
         let before = std::fs::read(&path).unwrap();
 
-        let result = segment.append(2, &[0; MAX_REPORT + 1]);
+        let result = segment.append(2, 7, &[0; MAX_REPORT + 1]);
 
         assert!(matches!(result, Err(LogError::ReportTooLarge { len: 225 })));
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        assert_eq!(segment.append(3, b"second").unwrap(), 1);
+        assert_eq!(segment.append(3, 7, b"second").unwrap(), 1);
     }
 
     #[test]
@@ -227,7 +242,7 @@ mod tests {
         let dir = TestDir::new("range");
         let mut segment = Segment::create(&dir.0, 10).unwrap();
         assert!(segment.read(10).unwrap().is_none());
-        segment.append(1, b"only").unwrap();
+        segment.append(1, 7, b"only").unwrap();
 
         assert!(segment.read(11).unwrap().is_none());
         for requested in [9, 12] {
@@ -243,7 +258,7 @@ mod tests {
         let dir = TestDir::new("corrupt");
         let mut segment = Segment::create(&dir.0, 0).unwrap();
         for report in [b"aaa", b"bbb", b"ccc"] {
-            segment.append(1, report).unwrap();
+            segment.append(1, 7, report).unwrap();
         }
 
         // Try a byte from every field of record 1: CRC, length, reserved,
@@ -273,8 +288,8 @@ mod tests {
     fn bytes_on_disk_match_adr_001() {
         let dir = TestDir::new("layout");
         let mut segment = Segment::create(&dir.0, 5).unwrap();
-        segment.append(1, b"x").unwrap();
-        segment.append(0x0102, b"hello").unwrap();
+        segment.append(1, 7, b"x").unwrap();
+        segment.append(0x0102, 7, b"hello").unwrap();
         let broker_ts = segment.read(6).unwrap().unwrap().broker_ts;
         let bytes = std::fs::read(dir.0.join("00000000000000000005.log")).unwrap();
 
@@ -301,7 +316,7 @@ mod tests {
     fn half_written_slot_is_overwritten_by_the_next_append() {
         let dir = TestDir::new("half-written");
         let mut segment = Segment::create(&dir.0, 0).unwrap();
-        segment.append(1, b"first").unwrap();
+        segment.append(1, 7, b"first").unwrap();
         // What a write that failed partway would leave behind.
         segment
             .file
@@ -309,18 +324,8 @@ mod tests {
             .unwrap();
 
         assert!(segment.read(1).unwrap().is_none());
-        assert_eq!(segment.append(2, b"second").unwrap(), 1);
+        assert_eq!(segment.append(2, 7, b"second").unwrap(), 1);
         assert_eq!(segment.read(1).unwrap().unwrap().report, b"second");
-    }
-
-    #[test]
-    fn broker_timestamps_never_go_backward() {
-        // Pretend the previous record was stored far in the future.
-        let dir = TestDir::new("clock");
-        let mut segment = Segment::create(&dir.0, 0).unwrap();
-        segment.last_broker_ts = u64::MAX - 1;
-        segment.append(1, b"late clock").unwrap();
-        assert_eq!(segment.read(0).unwrap().unwrap().broker_ts, u64::MAX - 1);
     }
 
     #[test]
@@ -334,18 +339,17 @@ mod tests {
     fn reopen_after_a_clean_stop_keeps_everything() {
         let dir = TestDir::new("reopen");
         let mut segment = Segment::create(&dir.0, 100).unwrap();
-        segment.append(1, b"a").unwrap();
-        segment.last_broker_ts = u64::MAX - 1; // pretend the clock was far ahead
-        segment.append(2, b"b").unwrap();
+        segment.append(1, 5, b"a").unwrap();
+        segment.append(2, u64::MAX - 1, b"b").unwrap();
         drop(segment);
 
-        let (mut segment, report) = Segment::open(&dir.0, 100).unwrap();
+        let (mut segment, report) = Segment::open(&dir.0, 100, None).unwrap();
 
         assert_eq!(report, RecoveryReport::default());
         assert_eq!(segment.read(100).unwrap().unwrap().report, b"a");
         assert_eq!(segment.read(101).unwrap().unwrap().report, b"b");
-        assert_eq!(segment.append(3, b"c").unwrap(), 102);
-        assert_eq!(segment.read(102).unwrap().unwrap().broker_ts, u64::MAX - 1);
+        assert_eq!(segment.last_broker_ts, u64::MAX - 1);
+        assert_eq!(segment.append(3, u64::MAX, b"c").unwrap(), 102);
     }
 
     #[test]
@@ -353,7 +357,7 @@ mod tests {
         let dir = TestDir::new("recover");
         let mut segment = Segment::create(&dir.0, 0).unwrap();
         for report in [b"r0", b"r1", b"r2", b"r3", b"r4"] {
-            segment.append(1, report).unwrap();
+            segment.append(1, 7, report).unwrap();
         }
         // Record 1 damaged (a hole); 3 and 4 zeroed plus half a slot (the tail).
         let file = &segment.file;
@@ -365,7 +369,7 @@ mod tests {
             .unwrap();
         drop(segment);
 
-        let (mut segment, report) = Segment::open(&dir.0, 0).unwrap();
+        let (mut segment, report) = Segment::open(&dir.0, 0, None).unwrap();
 
         assert_eq!(report.corrupt_offsets, [1]);
         assert_eq!(report.truncated_bytes, 2 * 256 + 100);
@@ -377,7 +381,7 @@ mod tests {
         ));
         assert_eq!(segment.read(0).unwrap().unwrap().report, b"r0");
         assert_eq!(segment.read(2).unwrap().unwrap().report, b"r2");
-        assert_eq!(segment.append(1, b"new").unwrap(), 3);
+        assert_eq!(segment.append(1, 7, b"new").unwrap(), 3);
     }
 
     #[test]
@@ -386,15 +390,15 @@ mod tests {
         let path = dir.0.join("00000000000000000000.log");
         // A crash right after `create`, before the header reached the disk.
         std::fs::write(&path, b"").unwrap();
-        let (mut segment, report) = Segment::open(&dir.0, 0).unwrap();
+        let (mut segment, report) = Segment::open(&dir.0, 0, None).unwrap();
         assert_eq!(report, RecoveryReport::default());
-        assert_eq!(segment.append(1, b"first").unwrap(), 0);
+        assert_eq!(segment.append(1, 7, b"first").unwrap(), 0);
         segment.file.write_all_at(b"X", 0).unwrap();
         drop(segment);
         let before = std::fs::read(&path).unwrap();
 
         assert!(matches!(
-            Segment::open(&dir.0, 0),
+            Segment::open(&dir.0, 0, None),
             Err(LogError::Corrupt { offset: 0 })
         ));
         assert_eq!(std::fs::read(&path).unwrap(), before);

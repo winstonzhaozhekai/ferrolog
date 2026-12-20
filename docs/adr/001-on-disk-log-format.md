@@ -4,8 +4,10 @@ Status: Accepted, 2026-12-06. Updated 2026-12-07: 4096-byte segment header,
 time-index format, rolling and retention rules. Updated 2026-12-08: choosing
 a segment by time, impossible exchange timestamps, closing segments and
 restart. Updated 2026-12-11: restart keeps good records after a bad one.
-Implemented so far: the segment header and records (milestone 1), and
-restart of a single segment (milestone 2).
+Updated 2026-12-20: restart across segments, when retention runs, deleted
+offsets. Implemented so far: the segment header and records (milestone 1),
+restart (milestone 2), and many segments with rolling and retention
+(milestone 3).
 
 ## Context
 
@@ -113,7 +115,7 @@ deleted whole. Removing bytes from the front means rewriting the rest.
 Record size option 3, segment lookup option 2, in-segment lookup option 3,
 time lookup option 2, checksum option 2, time-index entries option 2, new
 segment maximum option 2, impossible timestamps option 3, page alignment
-option 2, flushing option 3, bad record option 1, versioning option 2.
+option 2, flushing option 3, bad record option 3, versioning option 2.
 
 **Layout.** A log is a set of segment files. Each segment is named by its
 base offset (its first record's offset). Only the newest segment is
@@ -213,9 +215,12 @@ and reading one returns a corruption error. Restart returns a report of the
 holes and the bytes cut; the caller decides whether to log it, alert someone
 or refuse to start. A segment too short to hold a record gets its header
 written again; one with a damaged header and records after it is refused
-and left untouched. How a torn tail in a segment that already has a later
-one is handled is settled in milestone 3. Rebuild the time index of each
-segment checked. Earlier segments are skipped and their
+and left untouched. Only the newest segment can have a tail: an older
+segment ends where the next one starts (the next base offset), so its bad or
+missing slots are holes and nothing in it is cut. If the newest segment has
+no valid record and an older one exists, it is deleted and the one before
+it becomes the newest, so that one's tail is cut instead. Rebuild the time
+index of each segment checked. Earlier segments are skipped and their
 index files loaded; a missing or damaged index file is rebuilt from its
 segment. If the recovery point is missing or damaged, check everything.
 
@@ -223,8 +228,11 @@ segment. If the recovery point is missing or damaged, check everything.
 current time and the previous record's broker timestamp.
 
 **Retention** deletes a segment and its time index once the broker timestamp
-of its last record has expired (retention means "keep at least"). The newest
-segment is never deleted.
+of its last record has expired (retention means "keep at least"; 7 days by
+default, configurable). The newest segment is never deleted. Retention runs
+whenever a new segment starts and at startup, so nothing is deleted while
+no reports arrive. Reading a deleted offset returns its own error, which
+names the oldest offset still kept.
 
 ## Consequences
 
@@ -250,6 +258,8 @@ segment is never deleted.
   error at a hole and must skip it; offsets after it still read.
 - Restart reads the whole of each checked segment, even after it finds a bad
   record.
+- Retention deletes files on the append that starts a new segment, so that
+  append may be slower.
 - A background flush shares the disk with appends, so it can still affect
   write latency.
 - The format can only change at a segment boundary.
@@ -269,6 +279,8 @@ segment is never deleted.
 - The broker's clock can't be kept within the allowance.
 - Holes show up more than rarely, which usually means a failing disk.
 - Linux benchmarks show background flushes in p99 write latency.
+- Linux benchmarks show starting a segment (file creation or retention
+  deletes) in p99 write latency.
 - The time indexes of all retained segments stop fitting comfortably in RAM.
 - Benchmarks show the one-page scan in p99 latency (then consider one entry
   per record).
