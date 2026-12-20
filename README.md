@@ -6,17 +6,34 @@ A single-node, Kafka-inspired append-only log broker in Rust for bounded-size tr
 
 Instead of Kafka's variable-length record batches and offset index, `ferrolog` stores each report in a fixed 256-byte page-aligned slot:
 
+![Segment file byte layout](docs/segment-layout.svg)
+
+<details>
+<summary>Plain-text byte layout</summary>
+
 ```text
 Segment file ({base_offset:020}.log)
-+-----------------------------------------------------------------------+
-| Header (4096 B): "FLOG" | version:2 | slot:4 | allow:8 | crc:4 | 0..  |
-+-----------------------------------------------------------------------+
-| Slot 0 (256 B) : crc:4 | len:2 | 0:2 | offset:8 | exch_ts:8 |         |
-|                  broker_ts:8 | report:0..224 | zero padding..         |
-+-----------------------------------------------------------------------+
-| Slot k (256 B) : position = 4096 + (offset - base_offset) * 256       |
-+-----------------------------------------------------------------------+
+┌──────────────────────────────────────────────────────────────────────┐
+│ Segment Header (4096 B, 1 Linux page)                                │
+│ ┌────────┬─────────┬───────────┬──────────────┬────────────┬───────┐ │
+│ │ "FLOG" │ version │ slot_size │ allowance_ns │ header_crc │ 0 pad │ │
+│ │  4 B   │   2 B   │    4 B    │     8 B      │    4 B     │ 4074B │ │
+│ └────────┴─────────┴───────────┴──────────────┴────────────┴───────┘ │
+├──────────────────────────────────────────────────────────────────────┤
+│ Slot 0 (256 B) ── position = 4096 + 0 × 256                          │
+│ ┌───────┬─────┬─────┬────────┬─────────┬───────────┬─────────┬─────┐ │
+│ │  crc  │ len │  0  │ offset │ exch_ts │ broker_ts │ report  │ pad │ │
+│ │  4 B  │ 2 B │ 2 B │  8 B   │   8 B   │    8 B    │ ≤ 224 B │  0  │ │
+│ └───────┴─────┴─────┴────────┴─────────┴───────────┴─────────┴─────┘ │
+│          ◄────────── CRC-32 covers bytes 4..(32 + len) ──────►       │
+├──────────────────────────────────────────────────────────────────────┤
+│ Slot 1 (256 B) ── position = 4096 + 1 × 256                          │
+├──────────────────────────────────────────────────────────────────────┤
+│ ... (16 slots = 4096 B = 1 page → 1 sparse time-index entry)         │
+└──────────────────────────────────────────────────────────────────────┘
 ```
+
+</details>
 
 - **Segment layout ([ADR 001](docs/adr/001-on-disk-log-format.md)):** 4096-byte header (`FLOG` magic, version, slot size, clock-skew allowance, header CRC-32) followed by 256-byte record slots (CRC-32, length, offset, exchange timestamp, broker timestamp, and up to 224 bytes of opaque report payload).
 - **O(1) offset reads:** Finding offset `N` in a segment with base offset `B` is pure arithmetic (`4096 + (N - B) * 256`) with no offset index lookup.

@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 432" width="880" height="432" role="img" aria-label="ferrolog segment file byte layout">
+  <style>
+    .bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.5; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+    .title { fill: #1f2328; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 600; }
+    .sec { fill: #57606a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
+    .sub { fill: #57606a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; }
+    .mono-title { fill: #0969da; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12.5px; font-weight: 600; }
+    .ruler { fill: #656d76; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; }
+    .fname { fill: #1f2328; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; font-weight: 600; }
+    .ftype { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; }
+    .formula { fill: #1f2328; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+    .formula-acc { fill: #0969da; font-weight: 600; }
+
+    .b-hdr { fill: #ddf4ff; stroke: #54aeff; stroke-width: 1.25; }
+    .b-meta { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.25; }
+    .b-crc { fill: #ffebe9; stroke: #ff8182; stroke-width: 1.25; }
+    .b-ts { fill: #fbefff; stroke: #c297ff; stroke-width: 1.25; }
+    .b-pay { fill: #dafbe1; stroke: #4ac26b; stroke-width: 1.25; }
+    .b-pad { fill: #eaeef2; stroke: #afb8c1; stroke-width: 1.25; stroke-dasharray: 4 3; }
+
+    .crc-line { stroke: #cf222e; stroke-width: 1.25; fill: none; }
+    .crc-dot { fill: #cf222e; }
+    .crc-text { fill: #cf222e; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; }
+    .guide { stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; stroke: #30363d; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .title { fill: #e6edf3; }
+      .sec { fill: #8b949e; }
+      .sub { fill: #8b949e; }
+      .mono-title { fill: #58a6ff; }
+      .ruler { fill: #8b949e; }
+      .fname { fill: #e6edf3; }
+      .ftype { fill: #8b949e; }
+      .formula { fill: #e6edf3; }
+      .formula-acc { fill: #58a6ff; }
+
+      .b-hdr { fill: #122d42; stroke: #388bfd; }
+      .b-meta { fill: #1c2128; stroke: #6e7681; }
+      .b-crc { fill: #3d1a1d; stroke: #f85149; }
+      .b-ts { fill: #2b1d3d; stroke: #a371f7; }
+      .b-pay { fill: #122f1f; stroke: #3fb950; }
+      .b-pad { fill: #161b22; stroke: #484f58; }
+
+      .crc-line { stroke: #ff7b72; }
+      .crc-dot { fill: #ff7b72; }
+      .crc-text { fill: #ff7b72; }
+      .guide { stroke: #484f58; }
+    }
+  </style>
+
+  <!-- Outer card -->
+  <rect class="bg" x="4" y="4" width="872" height="424" rx="10" />
+
+  <!-- Header row -->
+  <text class="title" x="28" y="32">Segment File Layout</text>
+  <rect class="panel" x="184" y="16" width="204" height="22" rx="5" />
+  <text class="mono-title" x="286" y="31" text-anchor="middle">00000000000000000000.log</text>
+  <text class="sub" x="852" y="31" text-anchor="end">Little-endian • 4096 B page-aligned</text>
+
+  <!-- ================= 1. FILE OVERVIEW ================= -->
+  <text class="sec" x="28" y="64">1. SEGMENT FILE OVERVIEW</text>
+
+  <!-- Byte ruler -->
+  <text class="ruler" x="28" y="80">0</text>
+  <text class="ruler" x="188" y="80">4096</text>
+  <text class="ruler" x="320" y="80">4352</text>
+  <text class="ruler" x="452" y="80">4608</text>
+  <text class="ruler" x="644" y="80">8192</text>
+  <text class="ruler" x="852" y="80" text-anchor="end">≤ 256 MB</text>
+
+  <!-- Overview blocks -->
+  <rect class="b-hdr" x="28" y="86" width="160" height="44" rx="4" />
+  <text class="fname" x="108" y="105" text-anchor="middle">Header</text>
+  <text class="ftype" x="108" y="121" text-anchor="middle">4096 B (1 page)</text>
+
+  <rect class="b-pay" x="188" y="86" width="132" height="44" rx="4" />
+  <text class="fname" x="254" y="105" text-anchor="middle">Slot 0</text>
+  <text class="ftype" x="254" y="121" text-anchor="middle">256 B</text>
+
+  <rect class="b-meta" x="320" y="86" width="132" height="44" rx="4" />
+  <text class="fname" x="386" y="105" text-anchor="middle">Slot 1</text>
+  <text class="ftype" x="386" y="121" text-anchor="middle">256 B</text>
+
+  <rect class="b-meta" x="452" y="86" width="192" height="44" rx="4" />
+  <text class="fname" x="548" y="105" text-anchor="middle">Slots 2 .. 15</text>
+  <text class="ftype" x="548" y="121" text-anchor="middle">Slots 0..15 = 4096 B page</text>
+
+  <rect class="b-pad" x="644" y="86" width="208" height="44" rx="4" />
+  <text class="fname" x="748" y="105" text-anchor="middle">Slots 16 .. N</text>
+  <text class="ftype" x="748" y="121" text-anchor="middle">append-only →</text>
+
+  <!-- Formula pill -->
+  <rect class="panel" x="28" y="140" width="824" height="28" rx="5" />
+  <text class="formula" x="440" y="158" text-anchor="middle">
+    <tspan class="formula-acc">O(1) Offset Lookup:</tspan>  position(offset) = 4096 + (offset − base_offset) × 256   (no offset index)
+  </text>
+
+  <!-- ================= 2. SEGMENT HEADER ================= -->
+  <text class="sec" x="28" y="194">2. SEGMENT HEADER (BYTES 0 .. 4096)</text>
+
+  <text class="ruler" x="28" y="210">0</text>
+  <text class="ruler" x="124" y="210">4</text>
+  <text class="ruler" x="216" y="210">6</text>
+  <text class="ruler" x="328" y="210">10</text>
+  <text class="ruler" x="452" y="210">18</text>
+  <text class="ruler" x="580" y="210">22</text>
+  <text class="ruler" x="852" y="210" text-anchor="end">4096</text>
+
+  <rect class="b-hdr" x="28" y="216" width="96" height="48" rx="4" />
+  <text class="fname" x="76" y="237" text-anchor="middle">magic</text>
+  <text class="ftype" x="76" y="253" text-anchor="middle">b"FLOG" (4B)</text>
+
+  <rect class="b-hdr" x="124" y="216" width="92" height="48" rx="4" />
+  <text class="fname" x="170" y="237" text-anchor="middle">version</text>
+  <text class="ftype" x="170" y="253" text-anchor="middle">u16 = 1 (2B)</text>
+
+  <rect class="b-hdr" x="216" y="216" width="112" height="48" rx="4" />
+  <text class="fname" x="272" y="237" text-anchor="middle">slot_size</text>
+  <text class="ftype" x="272" y="253" text-anchor="middle">u32 = 256 (4B)</text>
+
+  <rect class="b-ts" x="328" y="216" width="124" height="48" rx="4" />
+  <text class="fname" x="390" y="237" text-anchor="middle">allowance</text>
+  <text class="ftype" x="390" y="253" text-anchor="middle">u64 ns (8B)</text>
+
+  <rect class="b-crc" x="452" y="216" width="128" height="48" rx="4" />
+  <text class="fname" x="516" y="237" text-anchor="middle">header_crc</text>
+  <text class="ftype" x="516" y="253" text-anchor="middle">CRC of 0..18 (4B)</text>
+
+  <rect class="b-pad" x="580" y="216" width="272" height="48" rx="4" />
+  <text class="fname" x="716" y="237" text-anchor="middle">zero padding</text>
+  <text class="ftype" x="716" y="253" text-anchor="middle">4074 B → aligns records to page 1</text>
+
+  <!-- ================= 3. RECORD SLOT ================= -->
+  <text class="sec" x="28" y="294">3. RECORD SLOT (256 B — NEVER STRADDLES A 4 KB OR 16 KB PAGE BOUNDARY)</text>
+
+  <text class="ruler" x="28" y="310">0</text>
+  <text class="ruler" x="108" y="310">4</text>
+  <text class="ruler" x="186" y="310">6</text>
+  <text class="ruler" x="268" y="310">8</text>
+  <text class="ruler" x="360" y="310">16</text>
+  <text class="ruler" x="472" y="310">24</text>
+  <text class="ruler" x="580" y="310">32</text>
+  <text class="ruler" x="748" y="310" text-anchor="middle">32 + len</text>
+  <text class="ruler" x="852" y="310" text-anchor="end">256</text>
+
+  <rect class="b-crc" x="28" y="316" width="80" height="48" rx="4" />
+  <text class="fname" x="68" y="337" text-anchor="middle">crc</text>
+  <text class="ftype" x="68" y="353" text-anchor="middle">u32 (4B)</text>
+
+  <rect class="b-meta" x="108" y="316" width="78" height="48" rx="4" />
+  <text class="fname" x="147" y="337" text-anchor="middle">length</text>
+  <text class="ftype" x="147" y="353" text-anchor="middle">u16 (2B)</text>
+
+  <rect class="b-pad" x="186" y="316" width="82" height="48" rx="4" />
+  <text class="fname" x="227" y="337" text-anchor="middle">reserved</text>
+  <text class="ftype" x="227" y="353" text-anchor="middle">zero (2B)</text>
+
+  <rect class="b-meta" x="268" y="316" width="92" height="48" rx="4" />
+  <text class="fname" x="314" y="337" text-anchor="middle">offset</text>
+  <text class="ftype" x="314" y="353" text-anchor="middle">u64 (8B)</text>
+
+  <rect class="b-ts" x="360" y="316" width="112" height="48" rx="4" />
+  <text class="fname" x="416" y="337" text-anchor="middle">exchange_ts</text>
+  <text class="ftype" x="416" y="353" text-anchor="middle">u64 ns (8B)</text>
+
+  <rect class="b-ts" x="472" y="316" width="108" height="48" rx="4" />
+  <text class="fname" x="526" y="337" text-anchor="middle">broker_ts</text>
+  <text class="ftype" x="526" y="353" text-anchor="middle">u64 ns (8B)</text>
+
+  <rect class="b-pay" x="580" y="316" width="168" height="48" rx="4" />
+  <text class="fname" x="664" y="337" text-anchor="middle">report</text>
+  <text class="ftype" x="664" y="353" text-anchor="middle">opaque ≤ 224 B</text>
+
+  <rect class="b-pad" x="748" y="316" width="104" height="48" rx="4" />
+  <text class="fname" x="800" y="337" text-anchor="middle">padding</text>
+  <text class="ftype" x="800" y="353" text-anchor="middle">zeros</text>
+
+  <!-- CRC coverage bracket -->
+  <path class="crc-line" d="M 108 372 L 108 384 L 748 384 L 748 372" />
+  <path class="crc-line" d="M 68 366 L 68 384 L 108 384" stroke-dasharray="3 2" />
+  <circle class="crc-dot" cx="68" cy="368" r="2.5" />
+  <text class="crc-text" x="428" y="402" text-anchor="middle">CRC-32 covers bytes 4 .. (32 + length) — trailing zero padding excluded</text>
+</svg>
