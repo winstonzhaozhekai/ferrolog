@@ -10,3 +10,7 @@ pub use error::LogError;
 pub use log::{Log, LogConfig};
 pub use record::{MAX_REPORT, Record};
 pub use segment::RecoveryReport;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

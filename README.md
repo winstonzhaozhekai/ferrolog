@@ -6,6 +6,18 @@ A single-node, Kafka-inspired append-only log broker in Rust for bounded-size tr
 
 Instead of Kafka's variable-length record batches and offset index, `ferrolog` stores each report in a fixed 256-byte page-aligned slot:
 
+```text
+Segment file ({base_offset:020}.log)
++-----------------------------------------------------------------------+
+| Header (4096 B): "FLOG" | version:2 | slot:4 | allow:8 | crc:4 | 0..  |
++-----------------------------------------------------------------------+
+| Slot 0 (256 B) : crc:4 | len:2 | 0:2 | offset:8 | exch_ts:8 |         |
+|                  broker_ts:8 | report:0..224 | zero padding..         |
++-----------------------------------------------------------------------+
+| Slot k (256 B) : position = 4096 + (offset - base_offset) * 256       |
++-----------------------------------------------------------------------+
+```
+
 - **Segment layout ([ADR 001](docs/adr/001-on-disk-log-format.md)):** 4096-byte header (`FLOG` magic, version, slot size, clock-skew allowance, header CRC-32) followed by 256-byte record slots (CRC-32, length, offset, exchange timestamp, broker timestamp, and up to 224 bytes of opaque report payload).
 - **O(1) offset reads:** Finding offset `N` in a segment with base offset `B` is pure arithmetic (`4096 + (N - B) * 256`) with no offset index lookup.
 - **Rolling and retention:** Segments are named by base offset (`00000000000000000000.log`), roll on size limit or UTC trading-day cutoff, and expire whole once their last record passes retention.
@@ -28,17 +40,18 @@ Work in progress — currently an in-process storage library (`ferrolog::Log`). 
 Requires Rust (edition 2024) on Unix (Linux or macOS; uses `std::os::unix::fs::FileExt` for positioned I/O).
 
 ```rust
-use std::path::Path;
-use ferrolog::{Log, LogConfig, LogError};
+use ferrolog::{Log, LogConfig};
 
-fn main() -> Result<(), LogError> {
-    let dir = Path::new("/tmp/ferrolog-demo");
-    std::fs::create_dir_all(dir)?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join("ferrolog-demo");
+    std::fs::create_dir_all(&dir)?;
 
-    let (mut log, _recovery) = Log::open(dir, LogConfig::default())?;
+    let (mut log, _recovery) = Log::open(&dir, LogConfig::default())?;
     let offset = log.append(1_700_000_000_000_000_000, b"fill:BTC-USD:100@95000")?;
     let record = log.read(offset)?.expect("just written");
     assert_eq!(record.report, b"fill:BTC-USD:100@95000");
+
+    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 ```

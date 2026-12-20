@@ -1,4 +1,6 @@
-use std::io;
+use std::{error::Error, fmt, io};
+
+use crate::MAX_REPORT;
 
 /// One kind per different reaction the caller should have.
 #[derive(Debug)]
@@ -14,6 +16,36 @@ pub enum LogError {
     Corrupt { offset: u64 },
     /// The disk or OS reported a problem.
     Io(io::Error),
+}
+
+impl fmt::Display for LogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LogError::ReportTooLarge { len } => {
+                write!(f, "report is {len} bytes, max is {MAX_REPORT}")
+            }
+            LogError::OffsetOutOfRange { requested, next } => {
+                write!(f, "offset {requested} is out of range (next is {next})")
+            }
+            LogError::OffsetDeleted { requested, oldest } => {
+                write!(
+                    f,
+                    "offset {requested} was deleted (oldest kept is {oldest})"
+                )
+            }
+            LogError::Corrupt { offset } => write!(f, "corrupt data at offset {offset}"),
+            LogError::Io(e) => write!(f, "I/O error: {e}"),
+        }
+    }
+}
+
+impl Error for LogError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            LogError::Io(e) => Some(e),
+            _ => None,
+        }
+    }
 }
 
 impl From<io::Error> for LogError {
