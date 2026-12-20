@@ -2,6 +2,10 @@
 name = "ferrolog"
 version = "0.1.0"
 edition = "2024"
+description = "Single-node, fixed-slot append-only log engine in Rust for bounded-size trade reports"
+license = "MIT"
+repository = "https://github.com/winstonzhaozhekai/ferrolog"
+readme = "README.md"
 
 [dependencies]
 crc32fast = "1.5.6"
